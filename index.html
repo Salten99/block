@@ -28,6 +28,10 @@
   canvas { flex: 1; width: 100%; min-height: 0; display: block; }
   #ov { position: fixed; inset: 0; display: none; place-items: center; background: rgba(18, 14, 26, .7); }
   #ov.show { display: grid; }
+  #toast { position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%) scale(.8); pointer-events: none;
+    font-size: 28px; color: var(--gold); text-shadow: 3px 3px 0 var(--red), -1px -1px 0 #120e1a;
+    opacity: 0; transition: opacity .15s, transform .15s; white-space: nowrap; }
+  #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
   .card { background: var(--bg); border: 4px solid var(--cream); box-shadow: 6px 6px 0 #000; padding: 20px 24px;
     text-align: center; max-width: 80vw; }
   .card p { margin: 0 0 16px; font-size: 20px; color: var(--gold); white-space: pre-line; }
@@ -61,6 +65,7 @@
     <span><button id="fast" aria-label="Ants move twice as fast" aria-pressed="false">2&times;</button> <button id="eb" aria-label="Draw the ant">&#9998;</button> <button id="gb" aria-label="Collection">&#9638;</button> <button id="rs" aria-label="Restart level">&#8635;</button></span></header>
   <canvas id="c" aria-label="Game board"></canvas>
 </div>
+<div id="toast" role="status" aria-live="assertive"></div>
 <div id="ov" role="dialog" aria-live="polite"><div class="card"><p id="msg"></p><button id="go"></button></div></div>
 <div id="ed" role="dialog" aria-label="Ant editor">
   <header><h1>DRAW THE ANT</h1><button id="ex" aria-label="Close without saving">&#10005;</button></header>
@@ -439,7 +444,12 @@ cv.addEventListener('pointerdown', e => {
   if (y < L.cy - 20) return;
   const k = Math.floor((x - PAD) / L.colW);
   if (k < 0 || k >= st.cols.length || !st.cols[k].length) return;
-  if (BT.place(st, k) < 0) shake = 300;
+  if (BT.place(st, k) < 0) { // wagon full: shake it and tell the player off
+    shake = 300;
+    const t = document.getElementById('toast');
+    t.textContent = 'FUCK YOU!'; t.classList.add('show');
+    clearTimeout(t.hideTimer); t.hideTimer = setTimeout(() => t.classList.remove('show'), 900);
+  }
 });
 go.addEventListener('click', start);
 document.getElementById('rs').addEventListener('click', start);
