@@ -26,7 +26,10 @@
   #grid figure { margin: 0; text-align: center; font-size: 12px; }
   #grid canvas { width: 100%; aspect-ratio: auto; image-rendering: pixelated; background: #1f1a2b; border: 3px solid #3a2418; }
   #grid p { grid-column: 1 / -1; text-align: center; }
-  header button { padding: 8px 11px; }
+  header button { padding: 7px 8px; font-size: 14px; min-width: 34px; }
+  header > span { white-space: nowrap; }
+  header h1 { font-size: clamp(14px, 4.4vw, 20px); white-space: nowrap; }
+  #lvl { font-size: clamp(12px, 3.6vw, 16px); white-space: nowrap; }
   #ed { position: fixed; inset: 0; display: none; background: var(--bg); overflow-y: auto; touch-action: pan-y;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   #ed.show { display: block; }
@@ -41,7 +44,7 @@
 </style>
 <div id="app">
   <header><h1>BLOCK TIME</h1><span id="lvl">LV 1</span>
-    <span><button id="eb" aria-label="Draw the ant">&#9998;</button> <button id="gb" aria-label="Collection">&#9638;</button> <button id="rs" aria-label="Restart level">&#8635;</button></span></header>
+    <span><button id="fast" aria-label="Ants move twice as fast" aria-pressed="false">2&times;</button> <button id="eb" aria-label="Draw the ant">&#9998;</button> <button id="gb" aria-label="Collection">&#9638;</button> <button id="rs" aria-label="Restart level">&#8635;</button></span></header>
   <canvas id="c" aria-label="Game board"></canvas>
 </div>
 <div id="ov" role="dialog" aria-live="polite"><div class="card"><p id="msg"></p><button id="go"></button></div></div>
@@ -66,12 +69,14 @@
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const ov = document.getElementById('ov'), msg = document.getElementById('msg'), go = document.getElementById('go');
-const TICK = 30, PAD = 16;
+const TICK = 60, PAD = 16; // ms per clearing step: each basket sends one ant per step
 const DIGITS = ['111101101101111','010110010010111','111001111100111','111001111001111','101101111001001',
   '111100111001111','111100111101111','111001001001001','111101111101111','111101111001111'];
 let level = 1;
 try { level = Math.max(1, parseInt(localStorage.getItem('blocktime.level'), 10) || 1); } catch (e) {}
 let lv, st, held, parts = [], L = {}, bg = null, acc = 0, last = 0, ended = false, shake = 0;
+let fast = false; // 2x ant walking speed, remembered on this device
+try { fast = localStorage.getItem('blocktime.fast') === '1'; } catch (e) {}
 
 function save() { try { localStorage.setItem('blocktime.level', level); } catch (e) {} }
 
@@ -273,7 +278,7 @@ function draw(dt) {
     col.forEach((n, j) => basket(x, L.cy + j * (L.bh + 4), L.bw, L.bh, n, j === 0 ? 1 : 0.6));
   });
   // ants: walk the route out to the block, grab it, walk the same route back
-  const ap = Math.max(1, Math.round(L.cell / 4)), speed = L.w / 4688; // px per ms
+  const ap = 2 * Math.max(1, Math.round(L.cell / 4)), speed = (L.w / 4688) * (fast ? 2 : 1); // px per ms
   parts = parts.filter(p => {
     p.d += dt * speed;
     if (p.d >= p.len && held[p.i]) held[p.i] = 0;
@@ -311,6 +316,13 @@ function openGallery() {
   document.getElementById('gal').classList.add('show');
 }
 document.getElementById('gb').addEventListener('click', openGallery);
+const fastBtn = document.getElementById('fast');
+function showFast() { fastBtn.setAttribute('aria-pressed', fast); fastBtn.classList.toggle('on', fast); }
+fastBtn.addEventListener('click', () => {
+  fast = !fast; showFast();
+  try { localStorage.setItem('blocktime.fast', fast ? '1' : '0'); } catch (e) {}
+});
+showFast();
 document.getElementById('gx').addEventListener('click', () => document.getElementById('gal').classList.remove('show'));
 
 // Ant editor: paint on a big grid, preview the walk, save to this device.

@@ -1,4 +1,4 @@
-// Local test server: node serve.js, then open http://localhost:8080
+// Local test server: node serve.js [port], then open http://localhost:8080 (or your port)
 const http = require('http'), fs = require('fs'), path = require('path');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
 http.createServer((req, res) => {
@@ -8,4 +8,4 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream' });
     res.end(data);
   });
-}).listen(8080, () => console.log('http://localhost:8080'));
+}).listen(+process.argv[2] || 8080, function () { console.log('http://localhost:' + this.address().port); });

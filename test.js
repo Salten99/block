@@ -49,8 +49,32 @@ for (const list of [BT.CC0, Array.from({ length: ART.COUNT }, (_, i) => ART.art(
     seen.add(key);
   }
 }
+// No picture (same pixels and colours) comes back within 100 levels, across two full laps of the pool.
+const lastSeen = new Map();
+for (let L = 1; L <= 4200; L++) {
+  const key = BT.levelSpec(L).grid.cells.join(',');
+  assert(!lastSeen.has(key) || L - lastSeen.get(key) >= 100, `L${L} repeats L${lastSeen.get(key)}`);
+  lastSeen.set(key, L);
+}
 const kinds = [1, 2, 3, 4].map(L => BT.levelSpec(L).name); // hand, generated, cc0, generated
 assert.strictEqual(kinds[0], 'Quilt');
+
+// Layer peeling: a green patch open only on its right side loses its whole right column first.
+//   R R R .
+//   R G G .
+//   R G G .
+//   R R R .
+{
+  const R = 0, G = 4, _ = -1;
+  const lst = BT.newState({ W: 4, H: 4, cells: [R, R, R, _, R, G, G, _, R, G, G, _, R, R, R, _] }, [], 1);
+  const has = i => lst.avail[G].has(i);
+  assert(has(6) && has(10) && !has(5) && !has(9), 'only the right column is available');
+  lst.slots[0] = { c: G, uses: 1 }; BT.tick(lst); // takes one of the right column
+  const left = has(6) ? 6 : 10;
+  assert(has(left) && !has(5) && !has(9), 'inner column waits for the rest of the outer column');
+  lst.slots[0] = { c: G, uses: 1 }; BT.tick(lst);
+  assert(has(5) && has(9), 'inner column opens once the outer column is gone');
+}
 
 // Lose state: 5 slots of a colour that isn't exposed.
 const g = { W: 3, H: 3, cells: [0, 0, 0, 0, 1, 0, 0, 0, 0] };

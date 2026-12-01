@@ -1,5 +1,5 @@
 // shortcut: cache-first, so bump CACHE after every change you deploy or phones keep the old version.
-const CACHE = 'blocktime-v17';
+const CACHE = 'blocktime-v19';
 const FILES = ['./', 'index.html', 'art.js', 'art-cc0.js', 'game.js', 'manifest.json', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

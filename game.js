@@ -157,9 +157,9 @@
       'RRRRGGGGRRRR'] },
   ];
   const BY_NAME = Object.fromEntries(PICTURES.map(p => [p.name, p]));
-  // Measured hardest pictures (colours nested inside colours) come up most often.
-  const CYCLE = ['Quilt', 'Preserves', 'Barn', 'Quilt', 'Apple', 'Preserves', 'Sunflower', 'Quilt',
-    'Pumpkin', 'Preserves', 'Acorn', 'Quilt', 'Corn', 'Preserves', 'Pine', 'Maple Leaf'];
+  // Hand-drawn pictures, hardest (colours nested inside colours) first.
+  const HAND = ['Quilt', 'Preserves', 'Barn', 'Apple', 'Sunflower', 'Pumpkin', 'Acorn', 'Corn', 'Pine', 'Maple Leaf'];
+  const HAND_EVERY = 12; // 10 pictures, one every 12 levels: each comes back only every 120 levels
   const BASE = 39; // level 1 uses the colours and settings of the old level 40
 
   function rng(seed) { // mulberry32: deterministic so Restart replays the same level
@@ -171,14 +171,34 @@
     };
   }
 
-  // Every 4th level (starting at 1) is a hand-drawn picture; the rest alternate between the
-  // 1000 generated pictures and the CC0 sprites (32x32, so drawn at 2x2 blocks per pixel).
+  // Level 1 and every 12th level after it is hand-drawn. The levels between walk through the
+  // generated pictures and CC0 sprites (32x32, drawn at 2x2 blocks per pixel), alternating, with no
+  // repeat until all ~2000 are used; each later lap gets new colourways.
   function pictureFor(level) {
     const k = level - 1;
-    if (k % 4 === 0) return { ...BY_NAME[CYCLE[(k / 4) % CYCLE.length]], pattern: true };
-    const n = k - Math.ceil(k / 4);
-    if (n % 2 === 1 && CC0.length) return { ...CC0[((n - 1) / 2) % CC0.length], pattern: false, scale: 2 };
-    return ART.art((n / 2) % ART.COUNT);
+    if (k % HAND_EVERY === 0) return { ...BY_NAME[HAND[(k / HAND_EVERY) % HAND.length]], pattern: true };
+    const list = others(), n = k - Math.floor(k / HAND_EVERY) - 1;
+    const pic = list[n % list.length], lap = Math.floor(n / list.length);
+    return lap ? { ...pic, rows: ART.recolor(pic.rows, lap) } : pic;
+  }
+
+  // Generated pictures and CC0 sprites interleaved; a picture whose pixels and colours exactly match
+  // an earlier one (two sprites can share art under different names) gets a new colourway.
+  let OTHERS = null;
+  function others() {
+    if (OTHERS) return OTHERS;
+    const gen = Array.from({ length: ART.COUNT }, (_, i) => ART.art(i));
+    const cc0 = CC0.map(a => ({ ...a, pattern: false, scale: 2 }));
+    const mixed = [];
+    for (let i = 0; i < Math.max(gen.length, cc0.length); i++) { if (gen[i]) mixed.push(gen[i]); if (cc0[i]) mixed.push(cc0[i]); }
+    const seen = new Set();
+    OTHERS = mixed.map(p => {
+      let rows = p.rows;
+      for (let n = 1; seen.has(rows.join('/')) && n < 60; n++) rows = ART.recolor(p.rows, n * 977);
+      seen.add(rows.join('/'));
+      return rows === p.rows ? p : { ...p, rows };
+    });
+    return OTHERS;
   }
 
   function levelSpec(level) {
@@ -226,17 +246,56 @@
       slots: new Array(nslots).fill(null),
       cols: cols.map(col => col.map(n => ({ ...n }))),
       out: new Uint8Array(PW * PH), exp: KEYS.map(() => new Set()),
+      // Layer peeling: each same-colour patch (comp) is peeled one layer at a time. gen[i] is the layer a
+      // block joined when it became exposed; only blocks in their patch's lowest exposed layer can be taken.
+      comp: new Int32Array(W * H).fill(-1), gen: new Int32Array(W * H).fill(-1), layers: [], low: [],
+      avail: KEYS.map(() => new Set()), // blocks of each colour that can be taken right now
     };
+    for (let i = 0; i < W * H; i++) {
+      if (st.cells[i] < 0 || st.comp[i] >= 0) continue;
+      const id = st.layers.length, c = st.cells[i], todo = [i];
+      st.layers.push(new Map()); st.low.push(Infinity); st.comp[i] = id;
+      while (todo.length) {
+        const j = todo.pop(), x = j % W, y = (j / W) | 0;
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          const q = ny * W + nx;
+          if (nx >= 0 && ny >= 0 && nx < W && ny < H && st.comp[q] < 0 && st.cells[q] === c) { st.comp[q] = id; todo.push(q); }
+        }
+      }
+    }
     const stack = [];
     for (let p = 0; p < PW * PH; p++) {
       const x = p % PW, y = (p / PW) | 0;
       if (x === 0 || y === 0 || x === PW - 1 || y === PH - 1) { st.out[p] = 1; stack.push(p); }
     }
-    spread(st, stack);
+    spread(st, stack, 0);
     return st;
   }
 
-  function spread(st, stack) {
+  // st.layers[comp] maps layer -> exposed blocks; st.low[comp] is the patch's outermost exposed layer,
+  // whose blocks are the ones in st.avail.
+  function setLow(st, k, g) {
+    const c = st.cells, old = st.layers[k].get(st.low[k]);
+    if (old) for (const j of old) st.avail[c[j]].delete(j);
+    st.low[k] = g;
+    const now = st.layers[k].get(g);
+    if (now) for (const j of now) st.avail[c[j]].add(j);
+  }
+  function expose(st, j, g) {
+    const k = st.comp[j], m = st.layers[k];
+    st.exp[st.cells[j]].add(j); st.gen[j] = g;
+    if (!m.has(g)) m.set(g, new Set());
+    m.get(g).add(j);
+    if (g < st.low[k]) setLow(st, k, g);
+    else if (g === st.low[k]) st.avail[st.cells[j]].add(j);
+  }
+  function unexpose(st, j) {
+    const k = st.comp[j], m = st.layers[k], s = m.get(st.gen[j]);
+    st.exp[st.cells[j]].delete(j); st.avail[st.cells[j]].delete(j); s.delete(j);
+    if (!s.size) { m.delete(st.gen[j]); if (st.gen[j] === st.low[k]) setLow(st, k, m.size ? Math.min(...m.keys()) : Infinity); }
+  }
+
+  function spread(st, stack, g) {
     const { W, H, cells, out, exp } = st, PW = W + 2;
     while (stack.length) {
       const p = stack.pop(), x = p % PW, y = (p / PW) | 0;
@@ -244,15 +303,23 @@
         if (nx < 1 || ny < 1 || nx > W || ny > H) continue; // padding is already open
         const q = ny * PW + nx, j = (ny - 1) * W + nx - 1;
         if (out[q]) continue;
-        if (cells[j] < 0) { out[q] = 1; stack.push(q); } else exp[cells[j]].add(j);
+        if (cells[j] < 0) { out[q] = 1; stack.push(q); }
+        else if (!exp[cells[j]].has(j)) expose(st, j, g);
       }
     }
   }
 
   function clearCell(st, i) {
-    const c = st.cells[i], PW = st.W + 2, p = (Math.floor(i / st.W) + 1) * PW + (i % st.W) + 1;
-    st.cells[i] = -1; st.left--; st.exp[c].delete(i);
-    st.out[p] = 1; spread(st, [p]); // open space flows in, including any enclosed gaps behind it
+    const PW = st.W + 2, p = (Math.floor(i / st.W) + 1) * PW + (i % st.W) + 1;
+    unexpose(st, i);
+    st.cells[i] = -1; st.left--;
+    st.out[p] = 1; spread(st, [p], st.gen[i] + 1); // open space flows in; blocks behind join the next layer
+  }
+
+  // A block of colour c that can be taken now (exposed, in its patch's outermost layer), or -1.
+  function available(st, c) {
+    for (const i of st.avail[c]) return i;
+    return -1;
   }
 
   // Exposed blocks grouped by colour (kept for callers that want lists).
@@ -262,13 +329,14 @@
     return by;
   }
 
-  // One step: every slotted nest clears one exposed block of its colour (the longest-exposed one).
+  // One step: every slotted nest clears one available block of its colour.
   function tick(st, onClear) {
     let moved = false;
     for (let s = 0; s < st.slots.length; s++) {
       const n = st.slots[s];
-      if (!n || !st.exp[n.c].size) continue;
-      const i = st.exp[n.c].values().next().value;
+      if (!n) continue;
+      const i = available(st, n.c);
+      if (i < 0) continue;
       clearCell(st, i); n.uses--; moved = true;
       if (onClear) onClear(i, s, n.c);
       if (n.uses === 0) st.slots[s] = null;
@@ -286,7 +354,7 @@
 
   function status(st) {
     if (st.left === 0) return 'won';
-    if (st.slots.every(Boolean) && !st.slots.some(n => st.exp[n.c].size)) return 'lost';
+    if (st.slots.every(Boolean) && !st.slots.some(n => available(st, n.c) >= 0)) return 'lost';
     return 'play';
   }
 
@@ -323,7 +391,7 @@
         while (tick(st));
         if (st.left === 0) break;
         const free = st.slots.indexOf(null);
-        const opts = KEYS.map((_, c) => c).filter(c => st.exp[c].size && R[c] > 0);
+        const opts = KEYS.map((_, c) => c).filter(c => R[c] > 0 && available(st, c) >= 0);
         if (free < 0 || !opts.length) { ok = false; break; }
         const c = opts[Math.floor(r() * opts.length)];
         let u = Math.min(R[c], 5 + Math.floor(r() * (maxUses - 4)));
@@ -346,6 +414,6 @@
     throw new Error('Could not build level ' + level);
   }
 
-  const BT = { PALETTE, COLORS, PICTURES, CC0, levelSpec, generate, newState, exposed, tick, place, status, trapRate };
+  const BT = { PALETTE, COLORS, PICTURES, CC0, levelSpec, generate, newState, exposed, available, tick, place, status, trapRate };
   if (typeof module !== 'undefined') module.exports = BT; else root.BT = BT;
 })(this);
