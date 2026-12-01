@@ -88,7 +88,7 @@ const DIGITS = ['111101101101111','010110010010111','111001111100111','111001111
   '111100111001111','111100111101111','111001001001001','111101111101111','111101111001111'];
 let level = 1;
 try { level = Math.max(1, parseInt(localStorage.getItem('blocktime.level'), 10) || 1); } catch (e) {}
-let lv, st, held, parts = [], L = {}, bg = null, acc = 0, last = 0, ended = false, shake = 0;
+let lv, st, held, parts = [], L = {}, bg = null, acc = 0, last = 0, ended = false, shake = 0, endTimer = 0;
 let fast = false; // 2x ant walking speed, remembered on this device
 try { fast = localStorage.getItem('blocktime.fast') === '1'; } catch (e) {}
 
@@ -104,6 +104,7 @@ function thumb(grid) {
 
 
 function start() {
+  clearTimeout(endTimer); // a restart during the win pause must not show the old "done" screen
   lv = BT.generate(level); st = BT.newState(lv.grid, lv.cols, lv.slots);
   parts = []; ended = false; acc = 0; held = new Uint8Array(st.cells.length);
   document.getElementById('lvl').textContent = 'LV ' + level;
@@ -129,6 +130,8 @@ function layout() {
   L.bw = Math.min(L.colW - 8, 72);
   L.bh = Math.max(10, Math.min(L.bw * 0.7, (h - L.cy - 8) / maxLen - 4));
   bg = makeBg(dpr);
+  // ants already walking: same trip, same share of it done, on the new screen layout
+  for (const p of parts) { const f = p.d / p.len, r = route(p.i, p.s); p.pts = r.pts; p.len = r.len; p.d = f * r.len; }
 }
 
 function makeBg(dpr) {
@@ -186,6 +189,12 @@ function wheel(cx, cy, r) {
 // its edges to the nearest gap, then through open space only (never over blocks) to the block.
 // The ant walks the same route back: out of the picture to the edge, then round to the wagon.
 function spawn(i, s, c) {
+  held[i] = 1; // block stays drawn until its ant arrives
+  parts.push({ i, s, c, ...route(i, s), d: 0, ph: Math.random() * 6 });
+}
+
+// Screen path for the ant fetching block i from slot s, for the current layout.
+function route(i, s) {
   const W = st.W, H = st.H, PW = W + 2, PH = H + 2, cell = L.cell;
   const left = L.px - cell / 2, right = L.px + W * cell + cell / 2;
   const top = Math.max(4, L.py - cell / 2), bottom = Math.min(L.py + H * cell + cell / 2, L.wy - 6);
@@ -213,8 +222,7 @@ function spawn(i, s, c) {
   const path = pts.filter((q, k) => !k || q[0] !== pts[k - 1][0] || q[1] !== pts[k - 1][1]);
   let len = 0;
   for (let k = 1; k < path.length; k++) len += Math.abs(path[k][0] - path[k - 1][0]) + Math.abs(path[k][1] - path[k - 1][1]);
-  held[i] = 1; // block stays drawn until its ant arrives
-  parts.push({ i, c, pts: path, len, d: 0, ph: Math.random() * 6 });
+  return { pts: path, len };
 }
 
 // Point and facing angle at distance d along a path of straight segments.
@@ -313,7 +321,7 @@ function end(result) {
     msg.textContent = "WAGON'S FULL!";
     go.textContent = 'RESTART';
   }
-  setTimeout(() => { ov.classList.add('show'); go.focus(); }, result === 'won' ? 1200 : 0); // let the scene be seen
+  endTimer = setTimeout(() => { ov.classList.add('show'); go.focus(); }, result === 'won' ? 1200 : 0); // let the scene be seen
 }
 
 // shortcut: rebuilds every thumbnail on open; fine for a few hundred levels, cache them if it gets slow.

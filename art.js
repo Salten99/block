@@ -248,6 +248,6 @@
     return generated[i];
   }
 
-  const ART = { COUNT, art, distinct, baseName, recolor };
+  const ART = { COUNT, art, distinct, baseName, recolor, rng };
   if (typeof module !== 'undefined') module.exports = ART; else root.ART = ART;
 })(this);

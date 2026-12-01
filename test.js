@@ -91,3 +91,36 @@ console.log(`ok: ${LEVELS} levels solvable, lose state detected; slowest generat
 console.log(`careless-player loss rate: L1-10 ${(avg(1, 10) * 100).toFixed(0)}%, L21-30 ${(avg(21, 30) * 100).toFixed(0)}%, L41-50 ${(avg(41, 50) * 100).toFixed(0)}%`);
 console.log('generated art:', Object.entries(names).map(([n, k]) => n + ' ' + k).join(', '));
 console.log('colours at L1/L11/L21/L41:', [1, 11, 21, 41].map(L => rows[L - 1].colours).join('/'));
+
+// Offline script (sw.js): online loads the site's file and saves it, offline plays the saved copy,
+// a slow network falls back to the saved copy after 3 s, other sites are left alone.
+(async () => {
+  const vm = require('vm'), fs = require('fs'), saved = new Map(), on = {};
+  let net = 'online';
+  const cache = { put: async (req, res) => saved.set(req.url, res), match: async req => saved.get(req.url), addAll: async () => {} };
+  const body = b => ({ ok: true, body: b, clone() { return this; } });
+  const sandbox = {
+    self: { addEventListener: (t, f) => (on[t] = f), skipWaiting() {}, clients: { claim() {} } },
+    location: { origin: 'https://site' }, URL, setTimeout, Promise, Error,
+    caches: { open: async () => cache, keys: async () => [] }, Response: { error: () => 'NETWORK ERROR' },
+    fetch: (req, init) => {
+      assert.strictEqual(init.cache, 'no-cache', 'must ask the site whether files changed');
+      if (net === 'offline') return Promise.reject(new Error('offline'));
+      if (net === 'slow') return new Promise(r => setTimeout(() => r(body('late')), 3500));
+      return Promise.resolve(body('v2'));
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(__dirname + '/sw.js', 'utf8'), sandbox);
+  const get = url => { let res; on.fetch({ request: { method: 'GET', url }, respondWith: p => (res = p) }); return res; };
+  assert.strictEqual((await get('https://site/game.js')).body, 'v2');
+  assert.strictEqual(saved.get('https://site/game.js').body, 'v2', 'online copy is saved');
+  net = 'offline';
+  assert.strictEqual((await get('https://site/game.js')).body, 'v2', 'offline plays the saved copy');
+  assert.strictEqual(await get('https://site/never-saved.js'), 'NETWORK ERROR');
+  net = 'slow';
+  const t0 = Date.now();
+  assert.strictEqual((await get('https://site/game.js')).body, 'v2', 'slow network uses the saved copy');
+  assert(Date.now() - t0 < 3400, 'falls back after about 3 s');
+  assert.strictEqual(get('https://cdn.example/lib.js'), undefined, 'other sites are not intercepted');
+  console.log('ok: offline script loads fresh files online and saved ones offline');
+})().catch(e => { console.error(e); process.exitCode = 1; });

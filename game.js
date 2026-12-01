@@ -162,14 +162,7 @@
   const HAND_EVERY = 12; // 10 pictures, one every 12 levels: each comes back only every 120 levels
   const BASE = 39; // level 1 uses the colours and settings of the old level 40
 
-  function rng(seed) { // mulberry32: deterministic so Restart replays the same level
-    return function () {
-      seed = (seed + 0x6D2B79F5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
+  const rng = ART.rng; // seeded, so Restart replays the same level
 
   // Level 1 and every 12th level after it is hand-drawn. The levels between walk through the
   // generated pictures and CC0 sprites (32x32, drawn at 2x2 blocks per pixel), alternating, with no
@@ -232,7 +225,7 @@
     return {
       level, name: pic.name, grid: { W, H, cells }, cols: 6, slots: 5,
       maxUses: Math.min(150, 90 + Math.floor((level - 1) * 1.5)), // 90 at level 1, 150 from level 41
-      tries: Math.min(16, 1 + Math.floor((level - 1) / 2)),        // layouts to compare; keep the meanest
+      tries: Math.min(8, 1 + Math.floor((level - 1) / 4)),         // layouts to compare; keep the meanest
     };
   }
 
@@ -322,13 +315,6 @@
     return -1;
   }
 
-  // Exposed blocks grouped by colour (kept for callers that want lists).
-  function exposed(st) {
-    const by = {};
-    st.exp.forEach((set, c) => { if (set.size) by[c] = [...set]; });
-    return by;
-  }
-
   // One step: every slotted nest clears one available block of its colour.
   function tick(st, onClear) {
     let moved = false;
@@ -407,13 +393,13 @@
       const lv = { ...spec, cols, seq };
       found++;
       if (spec.tries === 1) return lv;
-      lv.trap = trapRate(lv, r, 24);
+      lv.trap = trapRate(lv, r, 12); // 8 layouts x 12 games keeps a build well under a second on phones
       if (!best || lv.trap > best.trap) best = lv;
     }
     if (best) return best;
     throw new Error('Could not build level ' + level);
   }
 
-  const BT = { PALETTE, COLORS, PICTURES, CC0, levelSpec, generate, newState, exposed, available, tick, place, status, trapRate };
+  const BT = { PALETTE, COLORS, PICTURES, CC0, levelSpec, generate, newState, available, tick, place, status, trapRate };
   if (typeof module !== 'undefined') module.exports = BT; else root.BT = BT;
 })(this);
