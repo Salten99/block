@@ -1,0 +1,8 @@
+Block Time credits
+
+Sprites in art-cc0.js come from "Dungeon Crawl 32x32 tiles" (Dungeon Crawl Stone Soup),
+maintained by Chris Hamons and many contributing artists, released under CC0 (public domain):
+https://opengameart.org/content/dungeon-crawl-32x32-tiles
+They were recoloured to the Block Time palette. Credit is not required but is given with thanks.
+
+All other art (hand-drawn pictures in game.js, generated pictures in art.js, the ant) was made for this game.

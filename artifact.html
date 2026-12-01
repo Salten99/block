@@ -1,0 +1,416 @@
+<title>Block Time</title>
+<style>
+  :root { color-scheme: dark; --bg: #2a2238; --cream: #efe0b9; --gold: #e0a82e; --red: #8e2b24; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--cream); overflow: hidden;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    font-family: "Courier New", ui-monospace, monospace; font-weight: 700; }
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; flex: none; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: 2px; color: var(--gold); text-shadow: 2px 2px 0 var(--red); }
+  #lvl { font-size: 16px; }
+  button { font: inherit; font-size: 16px; color: var(--bg); background: var(--cream); border: 0; padding: 8px 14px;
+    box-shadow: inset -3px -3px 0 #b9a47a, 0 3px 0 #120e1a; cursor: pointer; }
+  button:active { transform: translateY(2px); box-shadow: inset -3px -3px 0 #b9a47a; }
+  canvas { flex: 1; width: 100%; min-height: 0; display: block; }
+  #ov { position: fixed; inset: 0; display: none; place-items: center; background: rgba(18, 14, 26, .7); }
+  #ov.show { display: grid; }
+  .card { background: var(--bg); border: 4px solid var(--cream); box-shadow: 6px 6px 0 #000; padding: 20px 24px;
+    text-align: center; max-width: 80vw; }
+  .card p { margin: 0 0 16px; font-size: 20px; color: var(--gold); white-space: pre-line; }
+  #gal { position: fixed; inset: 0; display: none; background: var(--bg); overflow-y: auto; touch-action: pan-y;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #gal.show { display: block; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; padding: 8px 16px 24px; }
+  #grid figure { margin: 0; text-align: center; font-size: 12px; }
+  #grid canvas { width: 100%; aspect-ratio: auto; image-rendering: pixelated; background: #1f1a2b; border: 3px solid #3a2418; }
+  #grid p { grid-column: 1 / -1; text-align: center; }
+  header button { padding: 8px 11px; }
+  #ed { position: fixed; inset: 0; display: none; background: var(--bg); overflow-y: auto; touch-action: pan-y;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #ed.show { display: block; }
+  .edbody { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 16px 24px; }
+  .edbody p { margin: 0; font-size: 13px; text-align: center; }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  button.on { background: var(--gold); }
+  #ec { width: min(92vw, 448px); touch-action: none; border: 4px solid #3a2418; image-rendering: pixelated; }
+  #pal button { width: 36px; height: 36px; padding: 0; border: 3px solid #120e1a; box-shadow: none; color: var(--cream); }
+  #pal button.on { outline: 3px solid var(--gold); outline-offset: 2px; }
+  #ep { width: 64px; height: 64px; background: #2f3052; image-rendering: pixelated; }
+</style>
+<div id="app">
+  <header><h1>BLOCK TIME</h1><span id="lvl">LV 1</span>
+    <span><button id="eb" aria-label="Draw the ant">&#9998;</button> <button id="gb" aria-label="Collection">&#9638;</button> <button id="rs" aria-label="Restart level">&#8635;</button></span></header>
+  <canvas id="c" aria-label="Game board"></canvas>
+</div>
+<div id="ov" role="dialog" aria-live="polite"><div class="card"><p id="msg"></p><button id="go"></button></div></div>
+<div id="ed" role="dialog" aria-label="Ant editor">
+  <header><h1>DRAW THE ANT</h1><button id="ex" aria-label="Close without saving">&#10005;</button></header>
+  <div class="edbody">
+    <p>The ant faces up. Draw two walking steps; the faint pixels are the other step.</p>
+    <div class="row"><button id="f0" class="on">STEP 1</button><button id="f1">STEP 2</button></div>
+    <canvas id="ec" aria-label="Ant drawing grid"></canvas>
+    <div id="pal" class="row" role="radiogroup" aria-label="Colours"></div>
+    <div class="row"><button id="ecopy">COPY TO OTHER STEP</button><button id="eclear">CLEAR</button><button id="ereset">DEFAULT</button></div>
+    <div class="row"><canvas id="ep" width="64" height="64" aria-label="Walking preview"></canvas><button id="esave">SAVE ANT</button></div>
+  </div>
+</div>
+<div id="gal" role="dialog" aria-label="Collection">
+  <header><h1>COLLECTION</h1><button id="gx" aria-label="Close collection">&#10005;</button></header>
+  <div id="grid"></div>
+</div>
+<script src="art.js"></script>
+<script src="art-cc0.js"></script>
+<script src="game.js"></script>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const ov = document.getElementById('ov'), msg = document.getElementById('msg'), go = document.getElementById('go');
+const TICK = 30, PAD = 16;
+const DIGITS = ['111101101101111','010110010010111','111001111100111','111001111001111','101101111001001',
+  '111100111001111','111100111101111','111001001001001','111101111101111','111101111001111'];
+let level = 1;
+try { level = Math.max(1, parseInt(localStorage.getItem('blocktime.level'), 10) || 1); } catch (e) {}
+let lv, st, held, parts = [], L = {}, bg = null, acc = 0, last = 0, ended = false, shake = 0;
+
+function save() { try { localStorage.setItem('blocktime.level', level); } catch (e) {} }
+
+// Collection thumbnail: the finished pixel picture, one canvas pixel per block.
+function thumb(grid) {
+  const c = document.createElement("canvas"); c.width = grid.W; c.height = grid.H;
+  const g = c.getContext("2d");
+  grid.cells.forEach((v, i) => { if (v >= 0) { g.fillStyle = BT.COLORS[v]; g.fillRect(i % grid.W, Math.floor(i / grid.W), 1, 1); } });
+  return c;
+}
+
+
+function start() {
+  lv = BT.generate(level); st = BT.newState(lv.grid, lv.cols, lv.slots);
+  parts = []; ended = false; acc = 0; held = new Uint8Array(st.cells.length);
+  document.getElementById('lvl').textContent = 'LV ' + level;
+  ov.classList.remove('show');
+  layout();
+}
+
+function layout() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, w = r.width, h = r.height;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.imageSmoothingEnabled = false;
+  L.w = w; L.h = h;
+  L.picH = h * 0.42;
+  L.cell = Math.max(1, Math.floor(Math.min((w - 2 * PAD) / st.W, (L.picH - 16) / st.H)));
+  L.px = Math.floor((w - L.cell * st.W) / 2);
+  L.py = Math.floor(8 + (L.picH - 16 - L.cell * st.H) / 2);
+  L.slotW = (w - 2 * PAD) / st.slots.length;
+  L.slotH = Math.min(L.slotW * 0.8, 60);
+  L.wy = L.picH + 10;
+  L.cy = L.wy + L.slotH + 44;
+  L.colW = (w - 2 * PAD) / st.cols.length;
+  const maxLen = Math.max(1, ...lv.cols.map(c => c.length));
+  L.bw = Math.min(L.colW - 8, 72);
+  L.bh = Math.max(10, Math.min(L.bw * 0.7, (h - L.cy - 8) / maxLen - 4));
+  bg = makeBg(dpr);
+}
+
+function makeBg(dpr) {
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#2a2238'; g.fillRect(0, 0, L.w, L.h);
+  // Blue Ridge layers, hazy back to dark front, stepped like pixels.
+  [['#4b5580', 0], ['#3b4168', 1], ['#2f3052', 2]].forEach(([col, k]) => {
+    g.fillStyle = col;
+    const base = L.picH * 0.5 + k * L.picH * 0.14;
+    for (let x = 0; x < L.w; x += 4) {
+      const y = Math.round((base + Math.sin(x * 0.012 * (k + 1) + k * 2) * 18 + Math.sin(x * 0.031 + k) * 7) / 4) * 4;
+      g.fillRect(x, y, 4, L.h - y);
+    }
+  });
+  // Plowed field under the columns.
+  g.fillStyle = '#3d2b26'; g.fillRect(0, L.cy - 18, L.w, L.h);
+  g.fillStyle = '#4a342c';
+  for (let y = L.cy - 18; y < L.h; y += 12) g.fillRect(0, y, L.w, 4);
+  return c;
+}
+
+function digits(str, cx, cy, p, dark) {
+  const w = (str.length * 4 - 1) * p, x0 = Math.round(cx - w / 2), y0 = Math.round(cy - 2.5 * p);
+  const pair = dark ? [['#ffffff', p], ['#2a1a14', 0]] : [['#1a1210', p], ['#efe0b9', 0]];
+  for (const [col, off] of pair) {
+    ctx.fillStyle = col;
+    [...str].forEach((d, k) => {
+      const bits = DIGITS[+d];
+      for (let i = 0; i < 15; i++) if (bits[i] === '1') ctx.fillRect(x0 + (k * 4 + i % 3) * p + off, y0 + Math.floor(i / 3) * p + off, p, p);
+    });
+  }
+}
+
+function basket(x, y, w, h, n, alpha) {
+  x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#3a2418'; ctx.fillRect(x + 2, y, w - 4, h); ctx.fillRect(x, y + 2, w, h - 4);
+  ctx.fillStyle = BT.COLORS[n.c]; ctx.fillRect(x + 3, y + 3, w - 6, h - 6);
+  ctx.fillStyle = 'rgba(0,0,0,.18)';
+  for (let yy = y + 7; yy < y + h - 4; yy += 6) ctx.fillRect(x + 3, yy, w - 6, 2); // basket weave
+  ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(x + 3, y + 3, w - 6, 2);
+  const s = String(n.uses), p = Math.max(1, Math.floor(Math.min((h - 6) / 6, (w - 8) / (s.length * 4))));
+  digits(s, x + w / 2, y + h / 2, p, BT.COLORS[n.c] === BT.PALETTE.C || BT.COLORS[n.c] === BT.PALETTE.G); // dark digits on light baskets
+  ctx.globalAlpha = 1;
+}
+
+function wheel(cx, cy, r) {
+  ctx.fillStyle = '#1a1210';
+  for (let dy = -r; dy <= r; dy += 3) { const hw = Math.round(Math.sqrt(r * r - dy * dy)); ctx.fillRect(cx - hw, cy + dy, hw * 2, 3); }
+  ctx.fillStyle = '#6b4430'; ctx.fillRect(cx - 3, cy - 3, 6, 6);
+}
+
+// Ant route: up from the wagon to a rectangle around the picture (one block outside it), along
+// its edges to the nearest gap, then through open space only (never over blocks) to the block.
+// The ant walks the same route back: out of the picture to the edge, then round to the wagon.
+function spawn(i, s, c) {
+  const W = st.W, H = st.H, PW = W + 2, PH = H + 2, cell = L.cell;
+  const left = L.px - cell / 2, right = L.px + W * cell + cell / 2;
+  const top = Math.max(4, L.py - cell / 2), bottom = Math.min(L.py + H * cell + cell / 2, L.wy - 6);
+  // padded-grid cell -> screen point (border cells sit on the rectangle)
+  const X = x => (x === 0 ? left : x === PW - 1 ? right : L.px + (x - 1) * cell + cell / 2);
+  const Y = y => (y === 0 ? top : y === PH - 1 ? bottom : L.py + (y - 1) * cell + cell / 2);
+  // Shortest path through open cells (st.out) from the cleared block to the rectangle.
+  const startP = (Math.floor(i / W) + 1) * PW + (i % W) + 1, prev = new Int32Array(PW * PH).fill(-1);
+  const queue = [startP]; prev[startP] = startP;
+  let exit = startP;
+  for (let h = 0; h < queue.length; h++) {
+    const p = queue[h], x = p % PW, y = (p / PW) | 0;
+    if (x === 0 || y === 0 || x === PW - 1 || y === PH - 1) { exit = p; break; }
+    for (const q of [p + 1, p - 1, p + PW, p - PW]) if (prev[q] < 0 && st.out[q]) { prev[q] = p; queue.push(q); }
+  }
+  const inner = []; // exit -> block, padded cells
+  for (let p = exit; ; p = prev[p]) { inner.push(p); if (p === startP) break; }
+  const ex = exit % PW, ey = (exit / PW) | 0, sx = PAD + s * L.slotW + L.slotW / 2;
+  const pts = [[sx, L.wy + 2], [sx, bottom]];
+  if (ey === PH - 1 && ex > 0 && ex < PW - 1) pts.push([X(ex), bottom]);
+  else if (ex === 0) pts.push([left, bottom], [left, Y(ey)]);
+  else if (ex === PW - 1) pts.push([right, bottom], [right, Y(ey)]);
+  else { const side = X(ex) < (left + right) / 2 ? left : right; pts.push([side, bottom], [side, top], [X(ex), top]); } // top: round the nearer side
+  for (const p of inner) pts.push([X(p % PW), Y((p / PW) | 0)]);
+  const path = pts.filter((q, k) => !k || q[0] !== pts[k - 1][0] || q[1] !== pts[k - 1][1]);
+  let len = 0;
+  for (let k = 1; k < path.length; k++) len += Math.abs(path[k][0] - path[k - 1][0]) + Math.abs(path[k][1] - path[k - 1][1]);
+  held[i] = 1; // block stays drawn until its ant arrives
+  parts.push({ i, c, pts: path, len, d: 0, ph: Math.random() * 6 });
+}
+
+// Point and facing angle at distance d along a path of straight segments.
+function pointAt(pts, d) {
+  for (let k = 1; k < pts.length; k++) {
+    const [x0, y0] = pts[k - 1], [x1, y1] = pts[k], seg = Math.abs(x1 - x0) + Math.abs(y1 - y0);
+    if (d <= seg || k === pts.length - 1) {
+      const f = seg ? Math.min(1, d / seg) : 0;
+      return { x: x0 + (x1 - x0) * f, y: y0 + (y1 - y0) * f, ang: Math.atan2(x1 - x0, y0 - y1) };
+    }
+    d -= seg;
+  }
+}
+
+// Ant sprite: AW x AH pixels facing up, two walking steps. Drawn in the ✎ editor, saved on this device.
+const AW = 14, AH = 17, ANT_DARK = '#1a1210';
+// Default ant is 9x11, centred in the 14x17 grid.
+const pad = rows => [...Array(3).fill(''), ...rows, ...Array(3).fill('')].map(r => ('..' + r).padEnd(AW, '.'));
+const DEFAULT_ANT = [
+  ['.........', '..#...#..', '...#.#...', '...###...', '.#..#..#.', '..#####..', '.#..#..#.', '...###...', '.#.###.#.', '...###...', '.........'],
+  ['.........', '.#.....#.', '..#...#..', '...###...', '..#.#.#..', '.#.###.#.', '..#.#.#..', '...###...', '..#####..', '...###...', '.........'],
+].map(pad);
+const parseFrame = rows => rows.join('').split('').map(ch => (ch === '#' ? ANT_DARK : ''));
+let antFrames = DEFAULT_ANT.map(parseFrame), antImgs = [], antTop = 0;
+try {
+  const s = JSON.parse(localStorage.getItem('blocktime.ant'));
+  if (Array.isArray(s) && s.length === 2 && s.every(f => Array.isArray(f) && f.length === AW * AH && f.every(v => typeof v === 'string'))) antFrames = s;
+} catch (e) {}
+function buildAnt() {
+  antImgs = antFrames.map(f => {
+    const c = document.createElement('canvas'); c.width = AW; c.height = AH;
+    const g = c.getContext('2d');
+    f.forEach((col, i) => { if (col) { g.fillStyle = col; g.fillRect(i % AW, Math.floor(i / AW), 1, 1); } });
+    return c;
+  });
+  // carried block sits just above the highest drawn pixel
+  const filled = antFrames.flatMap(f => f.map((col, i) => (col ? Math.floor(i / AW) : AH)));
+  antTop = Math.min(AH, ...filled) % AH;
+}
+buildAnt();
+
+// Draw the ant sprite rotated to ang (0 = facing up), carrying a block in front.
+function ant(x, y, p, ang, step, carry) {
+  ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.rotate(ang);
+  ctx.drawImage(antImgs[step ? 1 : 0], Math.round(-AW * p / 2), Math.round(-AH * p / 2), AW * p, AH * p);
+  if (carry != null) { ctx.fillStyle = BT.COLORS[carry]; ctx.fillRect(Math.round(-p * 1.5), Math.round(-AH * p / 2) + (antTop - 3) * p, p * 3, p * 3); }
+  ctx.restore();
+}
+
+function draw(dt) {
+  ctx.drawImage(bg, 0, 0, L.w, L.h);
+  // picture: cleared blocks leave blank background
+  for (let i = 0; i < st.cells.length; i++) {
+    const c = held[i] ? lv.grid.cells[i] : st.cells[i];
+    if (c < 0) continue;
+    const x = L.px + (i % st.W) * L.cell, y = L.py + Math.floor(i / st.W) * L.cell;
+    ctx.fillStyle = BT.COLORS[c]; ctx.fillRect(x, y, L.cell, L.cell);
+    if (L.cell >= 4) { ctx.fillStyle = 'rgba(0,0,0,.16)'; ctx.fillRect(x, y + L.cell - 1, L.cell, 1); ctx.fillRect(x + L.cell - 1, y, 1, L.cell); } // block edges
+  }
+  // wagon
+  const sx = shake > 0 ? Math.round(Math.sin(shake / 20) * 4) : 0; shake = Math.max(0, shake - dt);
+  const wx = PAD + sx, ww = L.w - 2 * PAD;
+  ctx.fillStyle = '#4a2f22'; ctx.fillRect(wx - 6, L.wy - 6, ww + 12, L.slotH + 12);
+  ctx.fillStyle = '#6b4430'; ctx.fillRect(wx - 6, L.wy - 6, ww + 12, 3); ctx.fillRect(wx - 6, L.wy + L.slotH + 3, ww + 12, 3);
+  wheel(wx + ww * 0.15, L.wy + L.slotH + 14, 12); wheel(wx + ww * 0.85, L.wy + L.slotH + 14, 12);
+  for (let s = 0; s < st.slots.length; s++) {
+    const x = wx + s * L.slotW + 3, w = L.slotW - 6;
+    ctx.fillStyle = '#2b1d18'; ctx.fillRect(Math.round(x), L.wy, Math.round(w), Math.round(L.slotH));
+    if (st.slots[s]) basket(x, L.wy, w, L.slotH, st.slots[s], 1);
+  }
+  // columns: front nest on top, the only one you can take
+  st.cols.forEach((col, k) => {
+    const x = PAD + k * L.colW + (L.colW - L.bw) / 2;
+    if (!col.length) { ctx.fillStyle = 'rgba(239,224,185,.12)'; ctx.fillRect(Math.round(x), L.cy, Math.round(L.bw), Math.round(L.bh)); }
+    col.forEach((n, j) => basket(x, L.cy + j * (L.bh + 4), L.bw, L.bh, n, j === 0 ? 1 : 0.6));
+  });
+  // ants: walk the route out to the block, grab it, walk the same route back
+  const ap = Math.max(1, Math.round(L.cell / 4)), speed = L.w / 4688; // px per ms
+  parts = parts.filter(p => {
+    p.d += dt * speed;
+    if (p.d >= p.len && held[p.i]) held[p.i] = 0;
+    if (p.d >= 2 * p.len) return false;
+    const back = p.d >= p.len, q = pointAt(p.pts, back ? 2 * p.len - p.d : p.d);
+    ant(q.x, q.y, ap, back ? q.ang + Math.PI : q.ang, Math.floor(p.d / 4 + p.ph) % 2, back ? p.c : null);
+    return true;
+  });
+}
+
+function end(result) {
+  ended = true;
+  if (result === 'won') {
+    level++; save();
+    msg.textContent = 'PICTURE DONE!\n' + lv.name.toUpperCase();
+    go.textContent = 'NEXT';
+  } else {
+    msg.textContent = "WAGON'S FULL!";
+    go.textContent = 'RESTART';
+  }
+  setTimeout(() => { ov.classList.add('show'); go.focus(); }, result === 'won' ? 1200 : 0); // let the scene be seen
+}
+
+// shortcut: rebuilds every thumbnail on open; fine for a few hundred levels, cache them if it gets slow.
+function openGallery() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  if (level === 1) grid.innerHTML = '<p>Finish a picture to start your collection.</p>';
+  for (let n = level - 1; n >= 1; n--) {
+    const spec = BT.levelSpec(n), fig = document.createElement('figure'), cap = document.createElement('figcaption');
+    cap.textContent = n + ' · ' + spec.name.toUpperCase();
+    fig.append(thumb(spec.grid), cap);
+    grid.append(fig);
+  }
+  document.getElementById('gal').classList.add('show');
+}
+document.getElementById('gb').addEventListener('click', openGallery);
+document.getElementById('gx').addEventListener('click', () => document.getElementById('gal').classList.remove('show'));
+
+// Ant editor: paint on a big grid, preview the walk, save to this device.
+const ed = document.getElementById('ed'), ec = document.getElementById('ec'), eg = ec.getContext('2d');
+const epc = document.getElementById('ep').getContext('2d'), EP = 32;
+const SWATCHES = [[ANT_DARK, 'Ant black'], ...BT.COLORS.map((c, i) => [c, 'Colour ' + (i + 1)]), ['#ffffff', 'White'], ['', 'Eraser']];
+ec.width = AW * EP; ec.height = AH * EP;
+let edFrames, edF = 0, edCol = ANT_DARK, painting = false, previewT = null, lastCell = null;
+
+function edDraw() {
+  eg.fillStyle = '#2f3052'; eg.fillRect(0, 0, ec.width, ec.height);
+  [[1 - edF, 0.22], [edF, 1]].forEach(([f, a]) => {
+    eg.globalAlpha = a;
+    edFrames[f].forEach((col, i) => { if (col) { eg.fillStyle = col; eg.fillRect((i % AW) * EP, Math.floor(i / AW) * EP, EP, EP); } });
+  });
+  eg.globalAlpha = 1; eg.fillStyle = 'rgba(239,224,185,.12)';
+  for (let x = 1; x < AW; x++) eg.fillRect(x * EP, 0, 1, ec.height);
+  for (let y = 1; y < AH; y++) eg.fillRect(0, y * EP, ec.width, 1);
+  document.getElementById('f0').classList.toggle('on', edF === 0);
+  document.getElementById('f1').classList.toggle('on', edF === 1);
+}
+function paint(e) {
+  const r = ec.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * AW), y = Math.floor((e.clientY - r.top) / r.height * AH);
+  const [lx, ly] = lastCell || [x, y], n = Math.max(Math.abs(x - lx), Math.abs(y - ly), 1);
+  for (let k = 0; k <= n; k++) { // fill the gap since the last point so fast strokes stay solid
+    const px = Math.round(lx + (x - lx) * k / n), py = Math.round(ly + (y - ly) * k / n);
+    if (px >= 0 && py >= 0 && px < AW && py < AH) edFrames[edF][py * AW + px] = edCol;
+  }
+  lastCell = [x, y]; edDraw();
+}
+const pal = document.getElementById('pal');
+SWATCHES.forEach(([col, name]) => {
+  const b = document.createElement('button');
+  b.setAttribute('aria-label', name); b.setAttribute('role', 'radio');
+  b.style.background = col || 'transparent'; if (!col) b.textContent = '✕';
+  b.addEventListener('click', () => {
+    edCol = col;
+    pal.querySelectorAll('button').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-checked', o === b); });
+  });
+  pal.append(b);
+});
+pal.firstChild.click();
+ec.addEventListener('pointerdown', e => { painting = true; lastCell = null; ec.setPointerCapture(e.pointerId); paint(e); });
+ec.addEventListener('pointermove', e => { if (painting) paint(e); });
+ec.addEventListener('pointerup', () => { painting = false; });
+ec.addEventListener('pointercancel', () => { painting = false; });
+document.getElementById('f0').addEventListener('click', () => { edF = 0; edDraw(); });
+document.getElementById('f1').addEventListener('click', () => { edF = 1; edDraw(); });
+document.getElementById('ecopy').addEventListener('click', () => { edFrames[1 - edF] = edFrames[edF].slice(); edDraw(); });
+document.getElementById('eclear').addEventListener('click', () => { edFrames[edF].fill(''); edDraw(); });
+document.getElementById('ereset').addEventListener('click', () => { edFrames = DEFAULT_ANT.map(parseFrame); edDraw(); });
+function closeEditor() { ed.classList.remove('show'); clearInterval(previewT); }
+document.getElementById('ex').addEventListener('click', closeEditor);
+document.getElementById('esave').addEventListener('click', () => {
+  antFrames = edFrames;
+  try { localStorage.setItem('blocktime.ant', JSON.stringify(antFrames)); } catch (e) {}
+  buildAnt(); closeEditor();
+});
+document.getElementById('eb').addEventListener('click', () => {
+  edFrames = antFrames.map(f => f.slice()); edF = 0; edDraw();
+  let k = 0;
+  previewT = setInterval(() => { // walking preview, alternating steps
+    epc.fillStyle = '#2f3052'; epc.fillRect(0, 0, 64, 64);
+    const f = edFrames[k++ % 2];
+    f.forEach((col, i) => { if (col) { epc.fillStyle = col; epc.fillRect(11 + (i % AW) * 3, 6 + Math.floor(i / AW) * 3, 3, 3); } });
+  }, 220);
+  ed.classList.add('show');
+});
+
+function frame(now) {
+  const dt = Math.min(50, now - (last || now)); last = now;
+  if (!ended) {
+    acc += dt;
+    while (acc >= TICK) {
+      acc -= TICK;
+      if (!BT.tick(st, spawn)) {
+        acc = 0;
+        const s = BT.status(st);
+        if (s !== 'play' && !parts.length) end(s);
+        break;
+      }
+    }
+  }
+  draw(dt);
+  requestAnimationFrame(frame);
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (ended) return;
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (y < L.cy - 20) return;
+  const k = Math.floor((x - PAD) / L.colW);
+  if (k < 0 || k >= st.cols.length || !st.cols[k].length) return;
+  if (BT.place(st, k) < 0) shake = 300;
+});
+go.addEventListener('click', start);
+document.getElementById('rs').addEventListener('click', start);
+addEventListener('resize', layout);
+
+start();
+requestAnimationFrame(frame);
+</script>

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Block Time Art</title>
+<style>
+  body { margin: 0; background: #2a2238; color: #efe0b9; font: 700 12px "Courier New", monospace; }
+  h1 { color: #e0a82e; font-size: 20px; margin: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 10px; padding: 0 16px 24px; }
+  figure { margin: 0; text-align: center; }
+  canvas { width: 100%; image-rendering: pixelated; background: #1f1a2b; border: 3px solid #3a2418; }
+</style>
+</head>
+<body>
+<h1>BLOCK TIME · HAND-DRAWN</h1>
+<div id="hand" class="grid"></div>
+<h1>BLOCK TIME · CC0 SPRITES</h1>
+<div id="cc0" class="grid"></div>
+<h1>BLOCK TIME · 1000 GENERATED PICTURES</h1>
+<div id="gen" class="grid"></div>
+<script src="art.js"></script>
+<script src="art-cc0.js"></script>
+<script src="game.js"></script>
+<script>
+// Preview page: CC0 sprites (CC0[i]) and generated pictures (ART.art(i)).
+function show(box, label, a) {
+  const w = Math.max(...a.rows.map(r => r.length)), h = a.rows.length;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  a.rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = BT.PALETTE[ch]; g.fillRect(x, y, 1, 1); } }));
+  const f = document.createElement('figure'), cap = document.createElement('figcaption');
+  cap.textContent = label + ' · ' + a.name;
+  f.append(c, cap); box.append(f);
+}
+BT.PICTURES.forEach((a, i) => show(document.getElementById('hand'), i, { ...a, rows: a.rows.map(r => r.padEnd(Math.max(...a.rows.map(s => s.length)), '.')) }));
+BT.CC0.forEach((a, i) => show(document.getElementById("cc0"), i, a));
+for (let i = 0; i < ART.COUNT; i++) show(document.getElementById('gen'), i, ART.art(i));
+</script>
+</body>
+</html>
